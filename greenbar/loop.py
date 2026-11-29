@@ -1,10 +1,15 @@
 import anthropic
 
 from greenbar.tools import (
-    read_file, list_files, edit_file, run_tests,
-    READ_FILE_SCHEMA, LIST_FILES_SCHEMA, EDIT_FILE_SCHEMA, RUN_TESTS_SCHEMA,
+    read_file,
+    list_files,
+    edit_file,
+    run_tests,
+    READ_FILE_SCHEMA,
+    LIST_FILES_SCHEMA,
+    EDIT_FILE_SCHEMA,
+    RUN_TESTS_SCHEMA,
 )
-
 
 SCHEMAS = [READ_FILE_SCHEMA, LIST_FILES_SCHEMA, EDIT_FILE_SCHEMA, RUN_TESTS_SCHEMA]
 TOOLS = {
@@ -28,7 +33,7 @@ def run_tool(project_dir: str, name: str, args: dict) -> str:
         return f"error: unknown tool '{name}'"
     try:
         return fn(project_dir, **args)
-    except TypeError as e:  
+    except TypeError as e:
         return f"error: bad arguments for {name}: {e}"
 
 
@@ -44,28 +49,27 @@ def run_agent(project_dir: str, task: str, model: str, max_turns: int = 15) -> s
             tools=SCHEMAS,
             messages=messages,
         )
-        
+
         messages.append({"role": "assistant", "content": response.content})
 
-        
         if response.stop_reason != "tool_use":
             print(f"\n[done after {turn} turns]")
             return "".join(b.text for b in response.content if b.type == "text")
 
-        
         results = []
         for block in response.content:
             if block.type == "tool_use":
                 print(f"[turn {turn}] {block.name}({block.input})")
                 output = run_tool(project_dir, block.name, block.input)
                 print(f"    -> {output.splitlines()[0] if output else '(empty)'}")
-                results.append({
-                    "type": "tool_result",
-                    "tool_use_id": block.id,
-                    "content": output,
-                })
+                results.append(
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": block.id,
+                        "content": output,
+                    }
+                )
 
-        
         messages.append({"role": "user", "content": results})
 
     return f"stopped: hit max_turns ({max_turns}) without finishing"
