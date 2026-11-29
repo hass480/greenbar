@@ -81,8 +81,10 @@ def edit_file(project_dir: str, path: str, old_text: str, new_text: str) -> str:
     if count == 0:
         return f"error: old_text not found in {path}. Read the file and copy the text exactly."
     if count > 1:
-        return (f"error: old_text appears {count} times in {path}. "
-                "Include more surrounding lines so it matches exactly once.")
+        return (
+            f"error: old_text appears {count} times in {path}. "
+            "Include more surrounding lines so it matches exactly once."
+        )
     full.write_text(text.replace(old_text, new_text, 1))
     return f"ok: edited {path}"
 
@@ -97,7 +99,10 @@ EDIT_FILE_SCHEMA = {
     "input_schema": {
         "type": "object",
         "properties": {
-            "path": {"type": "string", "description": "File path relative to the project root"},
+            "path": {
+                "type": "string",
+                "description": "File path relative to the project root",
+            },
             "old_text": {"type": "string", "description": "Exact text to replace"},
             "new_text": {"type": "string", "description": "Replacement text"},
         },
@@ -112,9 +117,20 @@ def run_tests(project_dir: str) -> str:
         report = Path(tmp) / "report.xml"
         try:
             proc = subprocess.run(
-                [sys.executable, "-m", "pytest", "-q", "--tb=short",
-                 "-p", "no:cacheprovider", f"--junitxml={report}"],
-                cwd=project_dir, capture_output=True, text=True, timeout=60,
+                [
+                    sys.executable,
+                    "-m",
+                    "pytest",
+                    "-q",
+                    "--tb=short",
+                    "-p",
+                    "no:cacheprovider",
+                    f"--junitxml={report}",
+                ],
+                cwd=project_dir,
+                capture_output=True,
+                text=True,
+                timeout=60,
             )
         except subprocess.TimeoutExpired:
             return "error: tests took longer than 60s (infinite loop?)"
