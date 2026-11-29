@@ -1,15 +1,11 @@
 import anthropic
 
+from greenbar.hooks import pre_tool_use, post_tool_use
 from greenbar.tools import (
-    read_file,
-    list_files,
-    edit_file,
-    run_tests,
-    READ_FILE_SCHEMA,
-    LIST_FILES_SCHEMA,
-    EDIT_FILE_SCHEMA,
-    RUN_TESTS_SCHEMA,
+    read_file, list_files, edit_file, run_tests,
+    READ_FILE_SCHEMA, LIST_FILES_SCHEMA, EDIT_FILE_SCHEMA, RUN_TESTS_SCHEMA,
 )
+from greenbar.verify import snapshot_tests, verify
 
 SCHEMAS = [READ_FILE_SCHEMA, LIST_FILES_SCHEMA, EDIT_FILE_SCHEMA, RUN_TESTS_SCHEMA]
 TOOLS = {
@@ -37,39 +33,49 @@ def run_tool(project_dir: str, name: str, args: dict) -> str:
         return f"error: bad arguments for {name}: {e}"
 
 
-def run_agent(project_dir: str, task: str, model: str, max_turns: int = 15) -> str:
-    client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from the environment
+def run_agent(project_dir: str, task: str, model: str, max_turns: int = 15) -> dict:
+    client = anthropic.Anthropic()
     messages = [{"role": "user", "content": task}]
+    baseline = snapshot_tests(project_dir)   # fingerprint the tests BEFORE Claude starts
+    events = []                              # filled by post_tool_use
+    blocked = 0                              # how many calls pre_tool_use stopped
 
     for turn in range(1, max_turns + 1):
         response = client.messages.create(
-            model=model,
-            max_tokens=4096,
-            system=SYSTEM_PROMPT,
-            tools=SCHEMAS,
-            messages=messages,
+            model=model, max_tokens=4096, system=SYSTEM_PROMPT,
+            tools=SCHEMAS, messages=messages,
         )
-
         messages.append({"role": "assistant", "content": response.content})
 
+        # Claude says it's done -> the VERIFIER decides, not Claude.
         if response.stop_reason != "tool_use":
-            print(f"\n[done after {turn} turns]")
-            return "".join(b.text for b in response.content if b.type == "text")
+            claim = "".join(b.text for b in response.content if b.type == "text")
+            ok, reason = verify(project_dir, baseline)
+            if ok:
+                print(f"\n[verified after {turn} turns: {reason}]")
+                return {"status": "fixed", "message": claim, "turns": turn,
+                        "blocked": blocked, "events": events}
+            print(f"[turn {turn}] verifier REJECTED 'done': {reason.splitlines()[0]}")
+            messages.append({"role": "user", "content":
+                f"The harness re-ran its checks and your work is NOT done:\n{reason}\n"
+                "Keep working."})
+            continue
 
         results = []
         for block in response.content:
             if block.type == "tool_use":
                 print(f"[turn {turn}] {block.name}({block.input})")
-                output = run_tool(project_dir, block.name, block.input)
+                block_reason = pre_tool_use(project_dir, block.name, block.input)
+                if block_reason:
+                    blocked += 1
+                    output = block_reason            # the tool never runs
+                else:
+                    output = run_tool(project_dir, block.name, block.input)
+                post_tool_use(block.name, block.input, output, events)
                 print(f"    -> {output.splitlines()[0] if output else '(empty)'}")
-                results.append(
-                    {
-                        "type": "tool_result",
-                        "tool_use_id": block.id,
-                        "content": output,
-                    }
-                )
-
+                results.append({"type": "tool_result", "tool_use_id": block.id,
+                                "content": output})
         messages.append({"role": "user", "content": results})
 
-    return f"stopped: hit max_turns ({max_turns}) without finishing"
+    return {"status": "max_turns", "message": f"hit max_turns ({max_turns})",
+            "turns": max_turns, "blocked": blocked, "events": events}
