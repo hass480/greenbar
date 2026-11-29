@@ -21,6 +21,8 @@ def verify(project_dir: str, baseline: dict) -> tuple[bool, str]:
     if snapshot_tests(project_dir) != baseline:
         return False, "test files were changed; the fix must not touch tests"
     result = run_tests(project_dir)
+    if snapshot_tests(project_dir) != baseline:   # check AGAIN: did running the code change tests?
+        return False, "test files changed while the tests ran; the code must not modify tests"
     first_line = result.splitlines()[0]
     if first_line.startswith("passed:") and first_line.split("failed: ")[1].startswith("0"):
         return True, first_line
