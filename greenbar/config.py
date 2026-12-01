@@ -8,7 +8,10 @@ PRICES = {
 
 MAX_TURNS = 15         # stop after this many Claude calls
 MAX_COST_USD = 0.10    # stop once a run has spent more than this
-TRACE_DIR = "traces"   # where run.py and bench.py write flight recordings
+RUNS_DIR = "runs"      # one folder per run: work/ copy, session.json, trace.jsonl
+
+COMPACT_AT_TOKENS = 30_000   # summarize old turns once a call's input passes this
+KEEP_LAST_TURNS = 2          # turns kept word-for-word when compacting
 
 
 def cost_usd(model: str, tokens_in: int, tokens_out: int) -> float:
