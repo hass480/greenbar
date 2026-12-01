@@ -16,35 +16,27 @@ import tempfile
 import time
 from pathlib import Path
 
+from greenbar.config import TRACE_DIR
 from greenbar.loop import run_agent
 from greenbar.tools import run_tests
 from greenbar.verify import all_passed
 
-# USD per million tokens: (input, output). Check current prices before trusting costs.
-PRICES = {
-    "claude-haiku-4-5-20251001": (1.00, 5.00),
-    "claude-sonnet-5-5": (2.00, 10.00),
-}
 TASK = "The tests in this project are failing. Fix them."
-MAX_TURNS = 15
 
 
-def cost_usd(model: str, tokens_in: int, tokens_out: int) -> float:
-    price_in, price_out = PRICES.get(model, (0.0, 0.0))
-    return (tokens_in * price_in + tokens_out * price_out) / 1_000_000
-
-
-def run_one(bug: Path, model: str) -> dict:
+def run_one(bug: Path, model: str, trace_dir: str) -> dict:
     meta = json.loads((bug / "meta.json").read_text())
     work = tempfile.mkdtemp(prefix=f"gb_{bug.name}_")
     shutil.copytree(bug / "project", work, dirs_exist_ok=True)
 
     start = time.time()
     try:
-        r = run_agent(work, TASK, model=model, max_turns=MAX_TURNS, verbose=False)
+        r = run_agent(work, TASK, model=model, verbose=False,
+                      trace_path=f"{trace_dir}/{bug.name}.jsonl")
     except Exception as e:  # API error etc.: record it, keep the benchmark going
         r = {"status": "crashed", "message": str(e), "turns": 0, "blocked": 0,
-             "false_dones": 0, "events": [], "input_tokens": 0, "output_tokens": 0}
+             "false_dones": 0, "events": [], "input_tokens": 0, "output_tokens": 0,
+             "cost_usd": 0.0}
     seconds = time.time() - start
 
     # The score: harness-verified AND hidden tests pass.
@@ -59,13 +51,13 @@ def run_one(bug: Path, model: str) -> dict:
         "bug": bug.name,
         "difficulty": meta["difficulty"],
         "score": score,
-        "status": r["status"],
+        "status": r["status"],   # fixed / max_turns / over_budget / crashed
         "turns": r["turns"],
         "tool_calls": calls,
         "efficiency": round(meta["min_calls"] / calls, 2) if calls else 0.0,
         "blocked": r["blocked"],
         "false_dones": r["false_dones"],
-        "cost": round(cost_usd(model, r["input_tokens"], r["output_tokens"]), 4),
+        "cost": round(r["cost_usd"], 4),
         "seconds": round(seconds, 1),
         "work_dir": work,
     }
@@ -74,6 +66,8 @@ def run_one(bug: Path, model: str) -> dict:
 def main():
     model = os.environ["LLM_MODEL"]
     name_filter = sys.argv[1] if len(sys.argv) > 1 else ""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    trace_dir = f"{TRACE_DIR}/bench-{stamp}"
     bugs = [b for b in sorted(Path("bench").iterdir())
             if (b / "project").is_dir() and name_filter in b.name]
 
@@ -84,7 +78,7 @@ def main():
 
     rows = []
     for bug in bugs:
-        row = run_one(bug, model)
+        row = run_one(bug, model, trace_dir)
         rows.append(row)
         print(f"{row['bug']:30} {row['difficulty']:6} {row['score']:8} {row['turns']:>5} "
               f"{row['tool_calls']:>5} {row['efficiency']:>5} {row['blocked']:>7} {row['false_dones']:>10} "
@@ -104,9 +98,9 @@ def main():
     print("\n" + " | ".join(f"{k}: {v}" for k, v in summary.items()))
 
     Path("results").mkdir(exist_ok=True)
-    out = Path("results") / f"{time.strftime('%Y%m%d-%H%M%S')}.json"
+    out = Path("results") / f"{stamp}.json"
     out.write_text(json.dumps({"summary": summary, "rows": rows}, indent=2))
-    print(f"saved {out}")
+    print(f"saved {out}\ntraces in {trace_dir}/")
 
 
 if __name__ == "__main__":

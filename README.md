@@ -50,6 +50,8 @@ loop.py: the agent loop
   │     post_tool_use → record what happened
   ├─ send the results back and repeat
   ├─ reply cut off mid tool call? drop the broken call, ask for smaller steps
+  ├─ budgets: stop at 15 turns or once the run has spent more than $0.10
+  ├─ trace: every Claude call, tool call and verifier decision → traces/*.jsonl
   └─ when Claude says "done": the VERIFIER decides, not Claude
         • test files must be byte-identical to the start (sha256 fingerprints)
         • the harness reruns the tests itself; any failure → "NOT done", keep going
@@ -65,6 +67,8 @@ diff: original vs. the agent's copy
 - **Protect the spec.** If an agent can change the tests, passing them means nothing. Test files are blocked from edits and fingerprinted before and after every test run, which also catches code that rewrites tests when it's imported.
 - **Tools never crash the harness.** Errors come back to Claude as `error: ...` strings it can recover from.
 - **No guessing.** `edit_file` is find-and-replace, and the old text must match exactly once.
+- **Cap what you care about.** Turns don't measure spend (one turn can cost 10× another as the conversation grows), so there's a dollar cap. Models without a known price fail before the first call instead of running unmetered.
+- **Record everything.** Each run writes a JSONL trace; `show_trace.py` prints it as a timeline, so any run can be debugged afterwards.
 
 ## Tools
 
@@ -103,7 +107,8 @@ export ANTHROPIC_API_KEY=...
 export LLM_MODEL=claude-haiku-4-5-20251001
 
 python run.py examples/bug01_off_by_one   # fix one project, show the diff
-python demo_cheater.py                    # free: a fake Claude that cheats, escapes, lies and gets cut off; fails if any defense breaks
+python show_trace.py                      # timeline of the newest run: every call, tool, verifier decision, cost
+python demo_cheater.py                    # free: fake Claudes that cheat, escape, lie, get cut off and overspend; fails if any defense breaks
 python check_bench.py                     # free: validate the benchmark
 python bench.py                           # run the full benchmark (~$0.13 on Haiku)
 ```
@@ -119,7 +124,10 @@ greenbar/
   hooks.py     pre_tool_use / post_tool_use
   safety.py    the rules: inside the project? test file?
   verify.py    the harness's own check before accepting "done"
+  config.py    prices, turn + dollar limits, trace folder
+  trace.py     the JSONL flight recorder
 run.py         run the agent on one project
+show_trace.py  print a trace as a readable timeline
 bench.py       run the benchmark and score it
 check_bench.py validate the benchmark
 demo_cheater.py
@@ -132,7 +140,8 @@ results/       saved benchmark runs (JSON)
 - [x] Loop + 4 tools
 - [x] Hooks, safety rules, verifier
 - [x] Benchmark with hidden tests
-- [ ] Cost budget + JSONL traces of every step
+- [x] Cost budget + JSONL traces of every step
+- [x] CI: benchmark validity + defense demo on every push
 - [ ] Save/resume sessions + compaction of long conversations
 - [ ] Read-only investigator subagent (target: fewer calls on `bigger_project`)
 - [ ] Run Anthropic's Agent SDK on the same benchmark and compare
