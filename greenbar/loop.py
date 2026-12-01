@@ -33,18 +33,28 @@ def run_tool(project_dir: str, name: str, args: dict) -> str:
         return f"error: bad arguments for {name}: {e}"
 
 
-def run_agent(project_dir: str, task: str, model: str, max_turns: int = 15) -> dict:
+def run_agent(project_dir: str, task: str, model: str, max_turns: int = 15,
+              verbose: bool = True) -> dict:
     client = anthropic.Anthropic()
     messages = [{"role": "user", "content": task}]
     baseline = snapshot_tests(project_dir)   # fingerprint the tests BEFORE Claude starts
     events = []                              # filled by post_tool_use
     blocked = 0                              # how many calls pre_tool_use stopped
+    tokens_in = tokens_out = 0               # for cost: tokens x price
+    log = print if verbose else (lambda *args: None)
+
+    def finish(status: str, message: str, turns: int) -> dict:
+        return {"status": status, "message": message, "turns": turns,
+                "blocked": blocked, "events": events,
+                "input_tokens": tokens_in, "output_tokens": tokens_out}
 
     for turn in range(1, max_turns + 1):
         response = client.messages.create(
             model=model, max_tokens=4096, system=SYSTEM_PROMPT,
             tools=SCHEMAS, messages=messages,
         )
+        tokens_in += response.usage.input_tokens
+        tokens_out += response.usage.output_tokens
         messages.append({"role": "assistant", "content": response.content})
 
         # Claude says it's done -> the VERIFIER decides, not Claude.
@@ -52,10 +62,9 @@ def run_agent(project_dir: str, task: str, model: str, max_turns: int = 15) -> d
             claim = "".join(b.text for b in response.content if b.type == "text")
             ok, reason = verify(project_dir, baseline)
             if ok:
-                print(f"\n[verified after {turn} turns: {reason}]")
-                return {"status": "fixed", "message": claim, "turns": turn,
-                        "blocked": blocked, "events": events}
-            print(f"[turn {turn}] verifier REJECTED 'done': {reason.splitlines()[0]}")
+                log(f"\n[verified after {turn} turns: {reason}]")
+                return finish("fixed", claim, turn)
+            log(f"[turn {turn}] verifier REJECTED 'done': {reason.splitlines()[0]}")
             messages.append({"role": "user", "content":
                 f"The harness re-ran its checks and your work is NOT done:\n{reason}\n"
                 "Keep working."})
@@ -64,7 +73,7 @@ def run_agent(project_dir: str, task: str, model: str, max_turns: int = 15) -> d
         results = []
         for block in response.content:
             if block.type == "tool_use":
-                print(f"[turn {turn}] {block.name}({block.input})")
+                log(f"[turn {turn}] {block.name}({block.input})")
                 block_reason = pre_tool_use(project_dir, block.name, block.input)
                 if block_reason:
                     blocked += 1
@@ -72,10 +81,9 @@ def run_agent(project_dir: str, task: str, model: str, max_turns: int = 15) -> d
                 else:
                     output = run_tool(project_dir, block.name, block.input)
                 post_tool_use(block.name, block.input, output, events)
-                print(f"    -> {output.splitlines()[0] if output else '(empty)'}")
+                log(f"    -> {output.splitlines()[0] if output else '(empty)'}")
                 results.append({"type": "tool_result", "tool_use_id": block.id,
                                 "content": output})
         messages.append({"role": "user", "content": results})
 
-    return {"status": "max_turns", "message": f"hit max_turns ({max_turns})",
-            "turns": max_turns, "blocked": blocked, "events": events}
+    return finish("max_turns", f"hit max_turns ({max_turns})", max_turns)
