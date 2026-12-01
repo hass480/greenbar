@@ -151,12 +151,3 @@ results/       saved benchmark runs (JSON)
 runs/          one folder per run: work/ copy, session.json, trace.jsonl (not committed)
 ```
 
-## Roadmap
-
-- [x] Loop + 4 tools
-- [x] Hooks, safety rules, verifier
-- [x] Benchmark with hidden tests
-- [x] Cost budget + JSONL traces of every step
-- [x] CI: benchmark validity + defense demo on every push
-- [x] Save/resume sessions + compaction of long conversations
-- [x] Approval step: changes applied only after a human says yes
