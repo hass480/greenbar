@@ -1,0 +1,17 @@
+name: checks
+
+on: [push, pull_request]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install anthropic pytest
+      - name: Benchmark is valid (bugs real, solutions pass, cheats caught)
+        run: python check_bench.py
+      - name: Defenses work (fake Claude cheats, escapes, lies, gets cut off)
+        run: python demo_cheater.py

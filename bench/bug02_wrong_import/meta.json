@@ -1,1 +1,1 @@
-{"difficulty": "easy", "min_calls": 4, "what": "imports a function name that doesn't exist"}
+{"difficulty": "easy", "min_calls": 3, "what": "imports a function name that doesn't exist"}

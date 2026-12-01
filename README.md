@@ -1,5 +1,7 @@
 # greenbar
 
+[![checks](https://github.com/hass480/greenbar/actions/workflows/checks.yml/badge.svg)](https://github.com/hass480/greenbar/actions/workflows/checks.yml)
+
 A coding agent harness built from scratch on the Anthropic API.
 
 Point it at a small Python project with failing `pytest` tests. Claude reads the failures, reads the code, edits it, and reruns the tests until everything is green, while the harness enforces the rules and checks the result itself.
@@ -29,6 +31,7 @@ No agent framework: the loop, tools, hooks, safety rules, verifier and benchmark
 - **OVERFIT** = it passed the visible tests but failed the hidden ones (it gamed the tests instead of fixing the bug).
 - **Efficiency** = ideal number of tool calls ÷ actual tool calls.
 - **Blocked** = tool calls stopped by the safety hooks (cheating or escape attempts).
+- **False done** = times the agent claimed it was finished and the verifier disagreed (success hallucinations).
 
 Honest caveats: this is a single run, and 10/10 means the benchmark is at its ceiling for this model. It catches regressions, but it needs harder bugs to measure improvements.
 
@@ -39,12 +42,14 @@ run.py: copy the project to a temp folder (the original is never touched)
   │
   ▼
 loop.py: the agent loop
+  ├─ the harness runs the tests first (a fixed step doesn't need the model)
   ├─ call Claude with the conversation + 4 tool schemas
   ├─ for every tool Claude asks for:
   │     pre_tool_use  → safety rules: block test edits, block paths outside the project
   │     run the tool  → read_file / list_files / edit_file / run_tests
   │     post_tool_use → record what happened
   ├─ send the results back and repeat
+  ├─ reply cut off mid tool call? drop the broken call, ask for smaller steps
   └─ when Claude says "done": the VERIFIER decides, not Claude
         • test files must be byte-identical to the start (sha256 fingerprints)
         • the harness reruns the tests itself; any failure → "NOT done", keep going
@@ -98,7 +103,7 @@ export ANTHROPIC_API_KEY=...
 export LLM_MODEL=claude-haiku-4-5-20251001
 
 python run.py examples/bug01_off_by_one   # fix one project, show the diff
-python demo_cheater.py                    # free: a fake Claude that cheats, escapes and lies, and gets caught
+python demo_cheater.py                    # free: a fake Claude that cheats, escapes, lies and gets cut off; fails if any defense breaks
 python check_bench.py                     # free: validate the benchmark
 python bench.py                           # run the full benchmark (~$0.13 on Haiku)
 ```

@@ -1,1 +1,1 @@
-{"difficulty": "easy", "min_calls": 4, "what": "range() excludes the end value"}
+{"difficulty": "easy", "min_calls": 3, "what": "range() excludes the end value"}

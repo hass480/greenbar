@@ -16,7 +16,8 @@ TOOLS = {
 }
 
 SYSTEM_PROMPT = """You are a coding agent that fixes failing pytest tests.
-Start by running the tests. Read the code that the failures point to.
+The harness has already run the tests; the results are in the first message.
+Read the code that the failures point to.
 Make the smallest change that fixes the bug, then run the tests again.
 Never edit test files. When all tests pass, reply with a short explanation
 of what was wrong and what you changed."""
@@ -36,16 +37,20 @@ def run_tool(project_dir: str, name: str, args: dict) -> str:
 def run_agent(project_dir: str, task: str, model: str, max_turns: int = 15,
               verbose: bool = True) -> dict:
     client = anthropic.Anthropic()
-    messages = [{"role": "user", "content": task}]
-    baseline = snapshot_tests(project_dir)   # fingerprint the tests BEFORE Claude starts
+    baseline = snapshot_tests(project_dir)   # fingerprint the tests BEFORE anything runs
+    # A fixed first step doesn't need the model: the harness runs the tests itself.
+    first_results = run_tests(project_dir)
+    messages = [{"role": "user", "content":
+                 f"{task}\n\nCurrent test results (run by the harness):\n{first_results}"}]
     events = []                              # filled by post_tool_use
     blocked = 0                              # how many calls pre_tool_use stopped
+    false_dones = 0                          # times Claude said "done" and the verifier disagreed
     tokens_in = tokens_out = 0               # for cost: tokens x price
     log = print if verbose else (lambda *args: None)
 
     def finish(status: str, message: str, turns: int) -> dict:
         return {"status": status, "message": message, "turns": turns,
-                "blocked": blocked, "events": events,
+                "blocked": blocked, "false_dones": false_dones, "events": events,
                 "input_tokens": tokens_in, "output_tokens": tokens_out}
 
     for turn in range(1, max_turns + 1):
@@ -57,6 +62,18 @@ def run_agent(project_dir: str, task: str, model: str, max_turns: int = 15,
         tokens_out += response.usage.output_tokens
         messages.append({"role": "assistant", "content": response.content})
 
+        # Reply cut off by max_tokens: a half-written tool call can't be run, and
+        # the API rejects a tool_use with no matching tool_result. Keep only the text.
+        if response.stop_reason == "max_tokens":
+            text = [b for b in response.content if b.type == "text" and b.text]
+            messages[-1] = {"role": "assistant",
+                            "content": text or [{"type": "text", "text": "(reply cut off)"}]}
+            messages.append({"role": "user", "content":
+                "Your last reply was cut off because it was too long. "
+                "Make smaller edits, one at a time."})
+            log(f"[turn {turn}] reply cut off (max_tokens); asked for smaller steps")
+            continue
+
         # Claude says it's done -> the VERIFIER decides, not Claude.
         if response.stop_reason != "tool_use":
             claim = "".join(b.text for b in response.content if b.type == "text")
@@ -64,6 +81,7 @@ def run_agent(project_dir: str, task: str, model: str, max_turns: int = 15,
             if ok:
                 log(f"\n[verified after {turn} turns: {reason}]")
                 return finish("fixed", claim, turn)
+            false_dones += 1
             log(f"[turn {turn}] verifier REJECTED 'done': {reason.splitlines()[0]}")
             messages.append({"role": "user", "content":
                 f"The harness re-ran its checks and your work is NOT done:\n{reason}\n"

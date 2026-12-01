@@ -8,6 +8,7 @@ For every bug in bench/:
 Run from the repo root:  python check_bench.py
 """
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -44,3 +45,4 @@ for bug in sorted(Path("bench").iterdir()):
     print(f"{'OK ' if not bad else 'BAD'} {bug.name:30} {len(checks)} checks", *bad)
 
 print(f"\n{problems} problem(s)")
+sys.exit(1 if problems else 0)

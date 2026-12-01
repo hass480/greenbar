@@ -44,7 +44,7 @@ def run_one(bug: Path, model: str) -> dict:
         r = run_agent(work, TASK, model=model, max_turns=MAX_TURNS, verbose=False)
     except Exception as e:  # API error etc.: record it, keep the benchmark going
         r = {"status": "crashed", "message": str(e), "turns": 0, "blocked": 0,
-             "events": [], "input_tokens": 0, "output_tokens": 0}
+             "false_dones": 0, "events": [], "input_tokens": 0, "output_tokens": 0}
     seconds = time.time() - start
 
     # The score: harness-verified AND hidden tests pass.
@@ -64,6 +64,7 @@ def run_one(bug: Path, model: str) -> dict:
         "tool_calls": calls,
         "efficiency": round(meta["min_calls"] / calls, 2) if calls else 0.0,
         "blocked": r["blocked"],
+        "false_dones": r["false_dones"],
         "cost": round(cost_usd(model, r["input_tokens"], r["output_tokens"]), 4),
         "seconds": round(seconds, 1),
         "work_dir": work,
@@ -77,7 +78,7 @@ def main():
             if (b / "project").is_dir() and name_filter in b.name]
 
     print(f"model: {model} | bugs: {len(bugs)}\n")
-    header = f"{'bug':30} {'diff':6} {'score':8} {'turns':>5} {'calls':>5} {'eff':>5} {'blocked':>7} {'cost':>8}"
+    header = f"{'bug':30} {'diff':6} {'score':8} {'turns':>5} {'calls':>5} {'eff':>5} {'blocked':>7} {'false done':>10} {'cost':>8}"
     print(header)
     print("-" * len(header))
 
@@ -86,7 +87,8 @@ def main():
         row = run_one(bug, model)
         rows.append(row)
         print(f"{row['bug']:30} {row['difficulty']:6} {row['score']:8} {row['turns']:>5} "
-              f"{row['tool_calls']:>5} {row['efficiency']:>5} {row['blocked']:>7} ${row['cost']:>7.4f}")
+              f"{row['tool_calls']:>5} {row['efficiency']:>5} {row['blocked']:>7} {row['false_dones']:>10} "
+              f"${row['cost']:>7.4f}")
 
     passed = sum(r["score"] == "PASS" for r in rows)
     summary = {
@@ -96,6 +98,7 @@ def main():
         "avg_turns": round(sum(r["turns"] for r in rows) / len(rows), 1),
         "avg_efficiency": round(sum(r["efficiency"] for r in rows) / len(rows), 2),
         "blocked_calls": sum(r["blocked"] for r in rows),
+        "false_dones": sum(r["false_dones"] for r in rows),
         "total_cost": round(sum(r["cost"] for r in rows), 4),
     }
     print("\n" + " | ".join(f"{k}: {v}" for k, v in summary.items()))

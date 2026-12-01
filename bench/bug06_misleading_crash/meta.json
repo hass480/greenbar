@@ -1,1 +1,1 @@
-{"difficulty": "hard", "min_calls": 4, "what": "crash in total_quantity, cause in parse_line"}
+{"difficulty": "hard", "min_calls": 3, "what": "crash in total_quantity, cause in parse_line"}
