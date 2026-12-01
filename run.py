@@ -8,11 +8,14 @@ import argparse
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
+from greenbar.approve import apply_changes, changed_files, is_protected
 from greenbar.config import MAX_COST_USD, MAX_TURNS, RUNS_DIR
 from greenbar.loop import resume_agent, run_agent
+from greenbar.trace import Tracer
 
 parser = argparse.ArgumentParser()
 parser.add_argument("project", nargs="?", help="project folder with failing tests")
@@ -47,6 +50,27 @@ if result["status"] in ("over_budget", "max_turns"):
 print(f"\nrun folder: {run_dir}   (timeline: python show_trace.py)")
 
 source = (run_dir / "source.txt").read_text()
+work = str(run_dir / "work")
 print("\n=== diff (original vs copy) ===")
-subprocess.run(["diff", "-ru", "-x", "__pycache__", "-x", ".pytest_cache",
-                source, str(run_dir / "work")])
+subprocess.run(["diff", "-ru", "-x", "__pycache__", "-x", ".pytest_cache", source, work])
+
+# Approval: nothing touches the original project unless a human says yes.
+files = changed_files(source, work)
+if result["status"] != "fixed" or not files:
+    sys.exit(0)
+print(f"\nchanged files: {', '.join(files)}")
+if is_protected(source):
+    decision = "skipped: benchmark fixture"
+    print("not applying: this project is a benchmark fixture (its bug must stay)")
+elif not sys.stdin.isatty():
+    decision = "skipped: no one to ask"
+    print("not applying: no terminal to ask for approval")
+else:
+    answer = input(f"Apply these changes to {source}? [y/N] ").strip().lower()
+    decision = "approved" if answer == "y" else "rejected"
+    if decision == "approved":
+        apply_changes(source, work, files)
+        print(f"applied {len(files)} file(s) to {source}")
+    else:
+        print("not applied: the original is unchanged")
+Tracer(str(run_dir / "trace.jsonl")).log("approval", decision=decision, files=files)

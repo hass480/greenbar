@@ -52,6 +52,8 @@ for raw in path.read_text().splitlines():
     elif kind == "compact":
         print(f"\n         COMPACTED {e['messages_before']} messages -> {e['messages_after']}")
         print(f"           summary: {first_line(e['summary'])}")
+    elif kind == "approval":
+        print(f"\nAPPROVAL  {e['decision']}  files={e['files']}")
     elif kind == "end":
         print(f"\nEND    status={e['status']}  turns={e['turns']}  blocked={e['blocked']}  "
               f"false_dones={e['false_dones']}  compactions={e.get('compactions', 0)}  cost=${e['cost_usd']:.4f}")

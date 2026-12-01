@@ -60,6 +60,10 @@ loop.py: the agent loop
   │
   ▼
 diff: original vs. the agent's copy
+  │
+  ▼
+approval: "Apply these changes? [y/N]": the original only changes if a human types y
+          (benchmark fixtures are never overwritten; the decision is logged in the trace)
 ```
 
 **Design rules**
@@ -70,6 +74,7 @@ diff: original vs. the agent's copy
 - **Tools never crash the harness.** Errors come back to Claude as `error: ...` strings it can recover from.
 - **No guessing.** `edit_file` is find-and-replace, and the old text must match exactly once.
 - **Cap what you care about.** Turns don't measure spend (one turn can cost 10× another as the conversation grows), so there's a dollar cap. Models without a known price fail before the first call instead of running unmetered.
+- **A human approves before anything real changes.** The agent only ever edits a copy. Changes reach the original project only after you read the diff and type `y`; the default is no.
 - **Stop cleanly, resume exactly.** Limits are checked before each Claude call, when the conversation always ends on a complete turn, so a saved run is always valid to continue. The state is plain JSON, written atomically.
 - **Compact without breaking pairs.** Summaries replace whole old turns only; the task and the last turns stay word-for-word, and every `tool_use` keeps its `tool_result`. A wrong summary can slow a run down, but can't make it falsely "fixed": the verifier still decides.
 - **Record everything.** Each run writes a JSONL trace; `show_trace.py` prints it as a timeline, so any run can be debugged afterwards.
@@ -111,6 +116,7 @@ export ANTHROPIC_API_KEY=...
 export LLM_MODEL=claude-haiku-4-5-20251001
 
 python run.py examples/bug01_off_by_one   # fix one project, show the diff
+python run.py path/to/your/project        # same, then asks before applying the fix
 python run.py --resume runs/<run> --max-cost 0.25   # continue a run that hit a limit
 python show_trace.py                      # timeline of the newest run: every call, tool, verifier decision, cost
 python demo_cheater.py                    # free: fake Claudes that cheat, escape, lie, get cut off, overspend
@@ -134,6 +140,7 @@ greenbar/
   trace.py     the JSONL flight recorder
   session.py   save / load the run state
   compact.py   summarize old turns
+  approve.py   find changed files, apply them only after a yes
 run.py         run the agent on one project
 show_trace.py  print a trace as a readable timeline
 bench.py       run the benchmark and score it
@@ -152,6 +159,7 @@ runs/          one folder per run: work/ copy, session.json, trace.jsonl (not co
 - [x] Cost budget + JSONL traces of every step
 - [x] CI: benchmark validity + defense demo on every push
 - [x] Save/resume sessions + compaction of long conversations
-- [ ] Read-only investigator subagent (target: fewer calls on `bigger_project`)
+- [x] Approval step: changes applied only after a human says yes
+- [ ] ~~Read-only investigator subagent~~: built, then dropped: at this scale the main conversation stays ~3k tokens, so a subagent would add calls without solving a real problem
 - [ ] Run Anthropic's Agent SDK on the same benchmark and compare
 - [ ] Harder bugs, multiple runs per bug
