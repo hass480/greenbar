@@ -160,6 +160,3 @@ runs/          one folder per run: work/ copy, session.json, trace.jsonl (not co
 - [x] CI: benchmark validity + defense demo on every push
 - [x] Save/resume sessions + compaction of long conversations
 - [x] Approval step: changes applied only after a human says yes
-- [ ] ~~Read-only investigator subagent~~: built, then dropped: at this scale the main conversation stays ~3k tokens, so a subagent would add calls without solving a real problem
-- [ ] Run Anthropic's Agent SDK on the same benchmark and compare
-- [ ] Harder bugs, multiple runs per bug
